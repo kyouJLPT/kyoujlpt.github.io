@@ -370,6 +370,11 @@ document.addEventListener("visibilitychange", () => {
   else if (startDay() && tab !== "exam") setTab("card"); // 시험을 푸는 중이면 화면을 바꾸지 않는다
 });
 
+// 상단 막대도 표지 동안은 다홍색, 끝나면 앱 바탕색
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const barColor = () => { document.querySelector("[name=theme-color]").content = getComputedStyle(document.body).backgroundColor; };
+const endSplash = () => { $("splash").remove(); barColor(); dark.onchange = barColor; };
+$("splash").onclick = $("splash").onanimationend = endSplash;
 voices(); // 일부 브라우저는 처음 부를 때부터 음성 목록을 준비한다
 if (!startDay()) goDay(L.days.length - 1);
 render();
