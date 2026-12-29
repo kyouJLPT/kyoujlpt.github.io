@@ -4,17 +4,25 @@ const LEVELS = ["N5", "N4", "N3", "N2", "N1"];
 const $ = (id) => document.getElementById(id);
 
 // 저장 내용
-// lv[급수]: days 학습한 날 [{date, start}], status {단어: "known" | "again"},
+// lv[급수]: days 학습한 날 [{date, ids 그날의 단어, done 그날 학습한 단어}], status {단어: "known" | "again"},
 //           exam 풀고 있는 시험 {order, ans, pos}, last 마지막으로 낸 시험, scores 점수 기록
 let S = {};
 try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 if (S.days) S = { furigana: S.furigana, lv: { N3: { days: S.days, status: S.status } } }; // N3 전용이던 때의 기록 옮기기
 S = { level: "N3", furigana: true, lv: {}, ...S };
-for (const l of LEVELS) S.lv[l] = { days: [], status: {}, scores: [], ...S.lv[l] };
+for (const l of LEVELS) {
+  const v = S.lv[l] = { days: [], status: {}, scores: [], ...S.lv[l] };
+  // 날마다 30개씩 순서대로 열던 때의 기록 {date, start} 옮기기
+  v.days = v.days.map((d) => {
+    if (d.ids) return d;
+    const ids = WORDS[l].slice(d.start, d.start + PER_DAY).map((w) => w.id);
+    return { date: d.date, ids, done: ids.filter((id) => v.status[id]) };
+  });
+}
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 
 let L = S.lv[S.level];
-let tab = "card", day = 0, pos = 0, open = false;
+let tab = "home", month = "", day = 0, pos = 0, open = false;
 let queue = []; // 복습 탭에서 이번에 볼 단어
 let view = "home"; // 모의고사 화면: home | quiz | check | result
 let onlyWrong = true;
@@ -27,28 +35,65 @@ const today = () => {
 
 /* ---------- 단어 학습 ---------- */
 
-// 날짜가 바뀌면 다음 30개를 연다. 그 급수를 열지 않은 날은 건너뛰지 않는다.
+// 날짜가 바뀌면 그날의 30개를 정한다. 아직 학습하지 않은 단어를 앞에서부터 고르므로,
+// 전날 남긴 단어가 먼저 오고 나머지를 새 단어로 채운다.
 function startDay() {
   const last = L.days.at(-1);
   if (last && today() <= last.date) return false;
-  const start = last && last.start + PER_DAY < words().length ? last.start + PER_DAY : 0;
-  // 단어를 한 바퀴 돌아 다시 나온 날은 "외웠어요" 표시를 지우고 새로 시작한다.
-  if (L.days.some((d) => d.start === start)) {
-    for (const w of words().slice(start, start + PER_DAY)) if (L.status[w.id] === "known") delete L.status[w.id];
+  const left = () => words().filter((w) => !L.status[w.id]);
+  let list = left();
+  if (!list.length) {
+    // 모두 한 바퀴 돌았으면 "외웠어요" 표시를 지우고 처음부터 다시 시작한다.
+    for (const w of words()) if (L.status[w.id] === "known") delete L.status[w.id];
+    list = left();
+    if (!list.length) list = words();
   }
-  L.days.push({ date: today(), start });
+  L.days.push({ date: today(), ids: list.slice(0, PER_DAY).map((w) => w.id), done: [] });
   save();
   goDay(L.days.length - 1);
   return true;
 }
-const dayWords = () => words().slice(L.days[day].start, L.days[day].start + PER_DAY);
+const isLast = (n) => n === L.days.length - 1;
+// 지난 날에는 그날 학습한 단어만 남는다. 남긴 단어는 다음 날로 넘어갔다.
+const dayWords = () => { const d = L.days[day], ids = new Set(isLast(day) ? d.ids : d.done); return words().filter((w) => ids.has(w.id)); };
 const againWords = () => words().filter((w) => L.status[w.id] === "again");
+// 학습한 날만 앞뒤로 넘긴다. 없으면 -1
+function nearDay(step) {
+  let n = day + step;
+  while (L.days[n] && !isLast(n) && !L.days[n].done.length) n += step;
+  return L.days[n] ? n : -1;
+}
 
 function goDay(n) {
   day = n;
-  const i = dayWords().findIndex((w) => !L.status[w.id]);
+  const i = isLast(n) ? dayWords().findIndex((w) => !L.days[n].done.includes(w.id)) : 0;
   pos = i < 0 ? 0 : i;
   open = false;
+}
+
+const dateText = (date) => { const [, m, d] = date.split("-"); return `${+m}월 ${+d}일`; };
+const dayText = (d) => `${dateText(d.date)} (${d.done.length}개 학습)`;
+
+function homeView() {
+  const now = L.days.at(-1), n = now.done.length, all = now.ids.length;
+  const before = L.days.at(-2);
+  const carried = before ? now.ids.filter((id) => before.ids.includes(id) && !before.done.includes(id)).length : 0;
+  const [y, m] = month.split("-").map(Number);
+  head(`${y}년 ${m}월`, `${S.level} · 오늘 ${n} / ${all} 학습`, n / all);
+  const cells = Array(new Date(y, m - 1, 1).getDay()).fill("<i></i>");
+  for (let i = 1; i <= new Date(y, m, 0).getDate(); i++) {
+    const date = `${month}-${String(i).padStart(2, "0")}`;
+    const at = L.days.findIndex((d) => d.date === date), d = L.days[at];
+    const cnt = d ? d.done.length : 0, isNow = d === now;
+    cells.push(`<button data-day="${at}" class="${isNow ? "now" : ""}" ${isNow || cnt ? "" : "disabled"} aria-label="${dateText(date)}${isNow ? " 오늘" : ""}${cnt ? `, ${cnt}개 학습` : ""}">${i}${cnt ? `<small class="${cnt >= d.ids.length ? "full" : ""}">${cnt}개</small>` : ""}</button>`);
+  }
+  const past = L.days.filter((d) => d !== now && d.done.length && d.date.startsWith(month)).reverse();
+  return `
+    <div class="box cal"><div class="week">${[..."일월화수목금토"].map((w) => `<span>${w}</span>`).join("")}</div><div class="days">${cells.join("")}</div></div>
+    <div class="box"><h2>${dayText(now)}</h2>
+      <p class="sub">${n >= all ? "오늘 단어를 모두 학습했어요." : n ? `남은 ${all - n}개는 오늘 못 하면 다음 날로 넘어갑니다.` : carried ? `지난번에 남은 단어 ${carried}개${all > carried ? `와 새 단어 ${all - carried}개` : ""}입니다.` : `오늘 공부할 단어는 ${all}개입니다.`}</p>
+      <button class="big known" data-day="${L.days.length - 1}">${n >= all ? "오늘 단어 다시 보기" : n ? "이어서 공부하기" : "오늘 단어 공부하기"}</button></div>
+    ${past.length ? `<div class="box"><h2>학습 기록</h2>${past.map((d) => `<div class="line"><span>${dayText(d)}</span><span class="sub">${d.done.length >= d.ids.length ? "모두 완료" : `${d.ids.length - d.done.length}개 넘김`}</span></div>`).join("")}</div>` : ""}`;
 }
 
 const ruby = (s) => s.replace(/([\u3400-\u9fff々]+)\[([^\]]+)\]/g, "<ruby>$1<rt>$2</rt></ruby>");
@@ -104,10 +149,10 @@ function studyView() {
   const review = tab === "review";
   const list = review ? queue : dayWords();
   const again = againWords().length;
-  const done = review ? pos : list.filter((w) => L.status[w.id]).length;
-  const newest = day === L.days.length - 1;
+  const newest = isLast(day);
+  const done = review ? pos : L.days[day].done.length;
   head(
-    review ? `${S.level} 복습` : `${S.level} · ${day + 1}일차${newest ? " · 오늘" : ""}`,
+    review ? `${S.level} 복습` : `${dateText(L.days[day].date)}${newest ? " · 오늘" : ""}`,
     review ? (list.length ? `${Math.min(pos + 1, list.length)} / ${list.length}` : "다시 볼 단어")
       : tab === "card" ? `${pos + 1}번째 단어 · ${done} / ${list.length} 완료` : `${done} / ${list.length} 완료`,
     list.length ? done / list.length : 0);
@@ -118,7 +163,8 @@ function studyView() {
     ? `<div class="empty"><h2>복습 끝!</h2><p>아직 ${again}개가 남아 있어요.</p><div class="row"><button class="known" data-act="restart">다시 복습하기</button></div></div>`
     : `<div class="empty"><h2>복습할 단어가 없어요</h2><p>카드에서 “다시 볼래요”를 누르면<br>여기에 모입니다.</p></div>`;
   $("sub").textContent = `${done} / ${list.length} 완료`;
-  return `<div class="empty"><h2>${list.length}개를 모두 봤어요</h2><p>${newest ? "내일 새 단어가 열립니다." : "이 날의 단어를 모두 봤습니다."}</p><div class="row"><button class="quiet" data-act="restart">처음부터 다시 보기</button></div></div>`;
+  if (newest && done < list.length) return `<div class="empty"><h2>${done}개를 학습했어요</h2><p>남은 ${list.length - done}개는 오늘 못 하면<br>다음 날로 넘어갑니다.</p><div class="row"><button class="known" data-act="restart">남은 단어 보기</button></div></div>`;
+  return `<div class="empty"><h2>${list.length}개를 모두 봤어요</h2><p>${newest ? "내일 다음 단어가 열립니다." : "이 날의 단어를 모두 봤습니다."}</p><div class="row"><button class="quiet" data-act="restart">처음부터 다시 보기</button></div></div>`;
 }
 
 /* ---------- 소리 ---------- */
@@ -314,20 +360,22 @@ function head(title, sub, ratio) {
 }
 
 function render(scrollTop = true) {
-  const studying = tab === "card" || tab === "list";
+  const studying = tab === "card" || tab === "list" || tab === "home";
   $("levels").hidden = tab === "exam" && view !== "home";
   document.querySelectorAll("[data-level]").forEach((b) => { b.classList.toggle("on", b.dataset.level === S.level); b.setAttribute("aria-pressed", b.dataset.level === S.level); });
-  $("furi").hidden = tab === "exam";
+  $("furi").hidden = tab === "exam" || tab === "home";
   $("furi").classList.toggle("on", S.furigana);
   $("furi").setAttribute("aria-pressed", S.furigana);
   document.body.classList.toggle("nofuri", !S.furigana);
   $("prev").style.visibility = $("next").style.visibility = studying ? "visible" : "hidden";
-  $("prev").disabled = day === 0;
-  $("next").disabled = day === L.days.length - 1;
+  $("prev").disabled = tab !== "home" && nearDay(-1) < 0;
+  $("next").disabled = tab !== "home" && nearDay(1) < 0;
+  $("prev").setAttribute("aria-label", tab === "home" ? "이전 달" : "이전 날");
+  $("next").setAttribute("aria-label", tab === "home" ? "다음 달" : "다음 날");
   $("badge").textContent = againWords().length || "";
   document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   const top = $("main").scrollTop;
-  $("main").innerHTML = tab === "exam" ? { home: examHome, quiz: quizView, check: checkView, result: resultView }[view]() : studyView();
+  $("main").innerHTML = tab === "home" ? homeView() : tab === "exam" ? { home: examHome, quiz: quizView, check: checkView, result: resultView }[view]() : studyView();
   $("main").scrollTop = scrollTop ? 0 : top;
 }
 
@@ -336,6 +384,7 @@ function setTab(t) {
   tab = t;
   if (t === "review") { queue = againWords(); pos = 0; open = false; }
   else if (t === "exam") view = "home";
+  else if (t === "home") { month = today().slice(0, 7); goDay(L.days.length - 1); }
   else goDay(day);
   render();
 }
@@ -349,6 +398,8 @@ function setLevel(l) {
 
 $("main").addEventListener("click", (e) => {
   if (tab === "exam") return examClick(e);
+  const cell = e.target.closest("[data-day]");
+  if (cell) { goDay(+cell.dataset.day); tab = isLast(day) ? "card" : "list"; return render(); }
   const say = e.target.closest("[data-say]");
   if (say) return speak(words().find((w) => w.id === say.dataset.say).reading);
   const act = e.target.closest("[data-act]")?.dataset.act;
@@ -358,8 +409,13 @@ $("main").addEventListener("click", (e) => {
   if (act === "say-sentence") return speak(plain(w.sentence));
   if (act === "flip") open = !open;
   else {
-    if (act === "again" || act === "known") { L.status[w.id] = act; save(); }
-    if (act === "restart") { if (tab === "review") queue = againWords(); pos = 0; }
+    if (act === "again" || act === "known") {
+      L.status[w.id] = act;
+      const done = L.days[day].done;
+      if (tab === "card" && !done.includes(w.id)) done.push(w.id);
+      save();
+    }
+    if (act === "restart") { if (tab === "review") { queue = againWords(); pos = 0; } else goDay(day); }
     else pos += act === "back" ? -1 : 1;
     open = false;
   }
@@ -370,21 +426,25 @@ $("main").addEventListener("keydown", (e) => {
 });
 document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 document.querySelectorAll("[data-level]").forEach((b) => b.addEventListener("click", () => setLevel(b.dataset.level)));
-$("prev").addEventListener("click", () => { goDay(day - 1); render(); });
-$("next").addEventListener("click", () => { goDay(day + 1); render(); });
+function step(n) {
+  if (tab === "home") { const [y, m] = month.split("-").map(Number), d = new Date(y, m - 1 + n, 1); month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
+  else goDay(nearDay(n));
+  render();
+}
+$("prev").addEventListener("click", () => step(-1));
+$("next").addEventListener("click", () => step(1));
 $("furi").addEventListener("click", () => { S.furigana = !S.furigana; save(); render(false); });
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stopSound();
-  else if (startDay() && tab !== "exam") setTab("card"); // 시험을 푸는 중이면 화면을 바꾸지 않는다
+  else if (startDay() && tab !== "exam") setTab("home"); // 시험을 푸는 중이면 화면을 바꾸지 않는다
 });
 
-// 상단 막대도 표지 동안은 다홍색, 끝나면 앱 바탕색
-const endSplash = () => { $("splash").remove(); document.querySelector("[name=theme-color]").content = "#0e1017"; };
+const endSplash = () => $("splash").remove();
 $("splash").onclick = $("splash").onanimationend = endSplash;
 voices(); // 일부 브라우저는 처음 부를 때부터 음성 목록을 준비한다
-if (!startDay()) goDay(L.days.length - 1);
-render();
+startDay();
+setTab("home");
 if (sessionStorage.getItem("updated")) { sessionStorage.removeItem("updated"); endSplash(); } // 새 버전으로 다시 연 때는 표지를 건너뛴다
 
 // 새 버전을 받으면 스스로 다시 연다. 이미 쓰는 중이면 앱을 나갔다 돌아올 때 바꾸고, 시험을 푸는 중이면 미룬다.
