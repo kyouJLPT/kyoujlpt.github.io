@@ -1,6 +1,14 @@
-// 한 줄에 단어 하나: 단어|읽기|뜻|예문(한자[읽기])|예문 해석
+// 급수별 단어장. 한 줄에 단어 하나: 단어|읽기|뜻|예문(한자[읽기])|예문 해석
 // 단어를 추가할 때는 반드시 맨 아래에 이어서 적으세요. (순서가 바뀌면 학습 날짜가 어긋납니다)
-const WORDS = `
+const WORDS = {};
+function addWords(level, text) {
+  WORDS[level] = text.trim().split("\n").map((line) => {
+    const [word, reading, meaning, sentence, translation] = line.trim().split("|");
+    return { id: word + "/" + reading, word, reading, meaning, sentence, translation };
+  });
+}
+
+addWords("N3", `
 約束|やくそく|약속|友達[ともだち]との約束[やくそく]を守[まも]る。|친구와의 약속을 지킨다.
 経験|けいけん|경험|海外[かいがい]で働[はたら]いた経験[けいけん]があります。|해외에서 일한 경험이 있습니다.
 準備|じゅんび|준비|旅行[りょこう]の準備[じゅんび]はもう終[お]わりましたか。|여행 준비는 벌써 끝났습니까?
@@ -301,9 +309,4 @@ const WORDS = `
 機会|きかい|기회|日本人[にほんじん]と話[はな]す機会[きかい]が少[すく]ない。|일본인과 이야기할 기회가 적다.
 関係|かんけい|관계|この話[はなし]は私[わたし]とは関係[かんけい]がない。|이 이야기는 나와는 관계가 없다.
 諦める|あきらめる|포기하다|最後[さいご]まで諦[あきら]めないで頑張[がんば]ろう。|끝까지 포기하지 말고 힘내자.
-`.trim().split("\n").map((line) => {
-  const [word, reading, meaning, sentence, translation] = line.split("|");
-  return { id: word + "/" + reading, word, reading, meaning, sentence, translation };
-});
-
-if (typeof module !== "undefined") module.exports = WORDS;
+`);
