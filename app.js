@@ -52,16 +52,25 @@ function goDay(n) {
 }
 
 const ruby = (s) => s.replace(/([\u3400-\u9fff々]+)\[([^\]]+)\]/g, "<ruby>$1<rt>$2</rt></ruby>");
+// 단어 위 후리가나. 앞뒤에 똑같이 붙은 가나(続ける의 ける)는 빼고 한자 쪽에만 단다.
+function wordRuby({ word, reading }) {
+  if (word === reading) return word;
+  let a = 0, b = 0;
+  while (a < word.length - 1 && word[a] === reading[a]) a++;
+  while (b < word.length - a - 1 && b < reading.length - a - 1 && word.at(-1 - b) === reading.at(-1 - b)) b++;
+  const cut = (s) => s.slice(a, s.length - b);
+  return `${word.slice(0, a)}<ruby>${cut(word)}<rt>${cut(reading)}</rt></ruby>${word.slice(word.length - b)}`;
+}
 const plain = (s) => s.replace(/\[[^\]]+\]/g, "");
 
 function cardView(list) {
   const w = list[pos];
-  const reading = w.word === w.reading ? "" : `<div class="reading" lang="ja">${w.reading}</div>`;
+  const reading = S.furigana || w.word === w.reading ? "" : `<div class="reading" lang="ja">${w.reading}</div>`;
   return `
     <div class="card" data-act="flip" role="button" tabindex="0">
-      <div class="word" lang="ja">${w.word}</div>
+      <div class="word" lang="ja">${wordRuby(w)}</div>
       ${open ? `${reading}<div class="meaning">${w.meaning}</div>` : ""}
-      <div class="sentence" lang="ja">${open ? ruby(w.sentence) : plain(w.sentence)}</div>
+      <div class="sentence" lang="ja">${ruby(w.sentence)}</div>
       <div class="${open ? "tr" : "hint"}">${open ? w.translation : "눌러서 뜻 보기"}</div>
     </div>
     <div class="row">
