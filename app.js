@@ -387,5 +387,23 @@ $("splash").onclick = $("splash").onanimationend = endSplash;
 voices(); // 일부 브라우저는 처음 부를 때부터 음성 목록을 준비한다
 if (!startDay()) goDay(L.days.length - 1);
 render();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (sessionStorage.getItem("updated")) { sessionStorage.removeItem("updated"); endSplash(); } // 새 버전으로 다시 연 때는 표지를 건너뛴다
+
+// 새 버전을 받으면 스스로 다시 연다. 이미 쓰는 중이면 앱을 나갔다 돌아올 때 바꾸고, 시험을 푸는 중이면 미룬다.
+if ("serviceWorker" in navigator) {
+  const sw = navigator.serviceWorker;
+  let old = sw.controller, used = false, ready = false;
+  const update = () => { sessionStorage.setItem("updated", 1); location.reload(); };
+  document.addEventListener("click", () => { used = true; }, { capture: true, once: true });
+  sw.addEventListener("controllerchange", () => {
+    if (!old) old = true; // 처음 설치한 때
+    else if (used) ready = true;
+    else update();
+  });
+  sw.register("sw.js").then((reg) => document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (!ready) reg.update().catch(() => {});
+    else if (tab !== "exam" || view === "home") update();
+  })).catch(() => {});
+}
 navigator.storage?.persist?.();
