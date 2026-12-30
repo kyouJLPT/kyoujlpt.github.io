@@ -22,25 +22,17 @@
   <p>오늘JLPT</p>
 </div>
 <header>
-  <div class="levels" id="levels">
-    <button data-level="N5">N5</button><button data-level="N4">N4</button><button data-level="N3">N3</button><button data-level="N2">N2</button><button data-level="N1">N1</button>
-    <button id="furi" lang="ja">ふりがな</button>
-  </div>
   <div class="daybar">
-    <button id="prev" class="icon" aria-label="이전 날">‹</button>
-    <div class="day"><h1 id="title"></h1><p id="sub"></p></div>
-    <button id="next" class="icon" aria-label="다음 날">›</button>
+    <button id="close" class="icon" aria-label="뒤로가기">‹</button>
+    <div class="day"><h1><span id="level"></span> <span id="title"></span></h1><p id="sub"></p></div>
+    <button id="furi" lang="ja">ふりがな</button>
+    <button id="prev" class="icon" aria-label="이전 달">‹</button>
+    <button id="next" class="icon" aria-label="다음 달">›</button>
   </div>
   <div class="bar"><i id="bar"></i></div>
 </header>
 <main id="main"></main>
-<nav>
-  <button data-tab="home">달력</button>
-  <button data-tab="card">카드</button>
-  <button data-tab="list">목록</button>
-  <button data-tab="review">복습 <b id="badge"></b></button>
-  <button data-tab="exam">모의고사</button>
-</nav>
+<dialog id="pop"></dialog>
 <script src="words.js"></script>
 <script src="words-n5.js"></script>
 <script src="words-n4.js"></script>

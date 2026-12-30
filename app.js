@@ -22,7 +22,8 @@ for (const l of LEVELS) {
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 
 let L = S.lv[S.level];
-let tab = "home", month = "", day = 0, pos = 0, open = false;
+let tab = "home", month = "", day = 0, pos = 0;
+let open = 0; // 카드에서 보이는 것: 0 단어만 | 1 읽는 법까지 | 2 뜻과 예문까지
 let queue = []; // 복습 탭에서 이번에 볼 단어
 let view = "home"; // 모의고사 화면: home | quiz | check | result
 let onlyWrong = true;
@@ -57,18 +58,11 @@ const isLast = (n) => n === L.days.length - 1;
 // 지난 날에는 그날 학습한 단어만 남는다. 남긴 단어는 다음 날로 넘어갔다.
 const dayWords = () => { const d = L.days[day], ids = new Set(isLast(day) ? d.ids : d.done); return words().filter((w) => ids.has(w.id)); };
 const againWords = () => words().filter((w) => L.status[w.id] === "again");
-// 학습한 날만 앞뒤로 넘긴다. 없으면 -1
-function nearDay(step) {
-  let n = day + step;
-  while (L.days[n] && !isLast(n) && !L.days[n].done.length) n += step;
-  return L.days[n] ? n : -1;
-}
-
 function goDay(n) {
   day = n;
   const i = isLast(n) ? dayWords().findIndex((w) => !L.days[n].done.includes(w.id)) : 0;
   pos = i < 0 ? 0 : i;
-  open = false;
+  open = 0;
 }
 
 const dateText = (date) => { const [, m, d] = date.split("-"); return `${+m}월 ${+d}일`; };
@@ -79,7 +73,7 @@ function homeView() {
   const before = L.days.at(-2);
   const carried = before ? now.ids.filter((id) => before.ids.includes(id) && !before.done.includes(id)).length : 0;
   const [y, m] = month.split("-").map(Number);
-  head(`${y}년 ${m}월`, `${S.level} · 오늘 ${n} / ${all} 학습`, n / all);
+  head(`${y}년 ${m}월`, `오늘 ${n} / ${all} 학습`, n / all);
   const cells = Array(new Date(y, m - 1, 1).getDay()).fill("<i></i>");
   for (let i = 1; i <= new Date(y, m, 0).getDate(); i++) {
     const date = `${month}-${String(i).padStart(2, "0")}`;
@@ -93,6 +87,12 @@ function homeView() {
     <div class="box"><h2>${dayText(now)}</h2>
       <p class="sub">${n >= all ? "오늘 단어를 모두 학습했어요." : n ? `남은 ${all - n}개는 오늘 못 하면 다음 날로 넘어갑니다.` : carried ? `지난번에 남은 단어 ${carried}개${all > carried ? `와 새 단어 ${all - carried}개` : ""}입니다.` : `오늘 공부할 단어는 ${all}개입니다.`}</p>
       <button class="big known" data-day="${L.days.length - 1}">${n >= all ? "오늘 단어 다시 보기" : n ? "이어서 공부하기" : "오늘 단어 공부하기"}</button></div>
+    <div class="menu">
+      <button data-tab="list">오늘 단어 목록</button>
+      <button data-tab="review">복습 <b>${againWords().length || ""}</b></button>
+      <button data-tab="exam">모의고사</button>
+      <button data-act="level">급수 바꾸기</button>
+    </div>
     ${past.length ? `<div class="box"><h2>학습 기록</h2>${past.map((d) => `<div class="line"><span>${dayText(d)}</span><span class="sub">${d.done.length >= d.ids.length ? "모두 완료" : `${d.ids.length - d.done.length}개 넘김`}</span></div>`).join("")}</div>` : ""}`;
 }
 
@@ -108,19 +108,19 @@ function wordRuby({ word, reading }) {
 }
 const plain = (s) => s.replace(/\[[^\]]+\]/g, "");
 
+// 모든 내용을 처음부터 제자리에 두고 보이기만 바꾼다. 그래야 눌러도 상자와 글자가 움직이지 않는다.
 function cardView(list) {
   const w = list[pos];
-  const reading = S.furigana || w.word === w.reading ? "" : `<div class="reading" lang="ja">${w.reading}</div>`;
+  const next = open === 2 ? "단어나 예문을 누르면 소리가 나옵니다" : open || w.word === w.reading ? "눌러서 뜻과 예문 보기" : "눌러서 읽는 법 보기";
   return `
-    <div class="card" data-act="flip" role="button" tabindex="0">
-      <div class="word" lang="ja">${wordRuby(w)}</div>
-      ${open ? `${reading}<div class="meaning">${w.meaning}</div>` : ""}
-      <div class="sentence" lang="ja">${ruby(w.sentence)}</div>
-      <div class="${open ? "tr" : "hint"}">${open ? w.translation : "눌러서 뜻 보기"}</div>
-    </div>
-    <div class="row">
-      <button class="quiet" data-act="say-word">단어 듣기</button>
-      <button class="quiet" data-act="say-sentence">예문 듣기</button>
+    <div class="card s${open}">
+      <div class="top" data-act="word" role="button" tabindex="0"><div class="word" lang="ja">${wordRuby(w)}</div></div>
+      <div class="low" data-act="${open === 2 ? "sentence" : "more"}" role="button" tabindex="0">
+        <div class="meaning">${w.meaning}</div>
+        <div class="sentence" lang="ja">${ruby(w.sentence)}</div>
+        <div class="tr">${w.translation}</div>
+        <div class="hint">${next}</div>
+      </div>
     </div>
     <div class="row">
       <button class="again" data-act="again">다시 볼래요</button>
@@ -152,7 +152,7 @@ function studyView() {
   const newest = isLast(day);
   const done = review ? pos : L.days[day].done.length;
   head(
-    review ? `${S.level} 복습` : `${dateText(L.days[day].date)}${newest ? " · 오늘" : ""}`,
+    review ? "복습" : newest ? (tab === "card" ? "오늘의 단어" : "오늘 단어 목록") : "학습한 단어",
     review ? (list.length ? `${Math.min(pos + 1, list.length)} / ${list.length}` : "다시 볼 단어")
       : tab === "card" ? `${pos + 1}번째 단어 · ${done} / ${list.length} 완료` : `${done} / ${list.length} 완료`,
     list.length ? done / list.length : 0);
@@ -244,7 +244,7 @@ function grade(ex) {
 }
 
 function examHome() {
-  head(`${S.level} 모의고사`, "40문제 · 100점 만점", 0);
+  head("모의고사", "40문제 · 100점 만점", 0);
   const cnt = (p) => exam().filter((q) => q.part === p).length;
   const best = Math.max(...L.scores.map((s) => s.total));
   const answered = L.exam ? L.exam.ans.filter((a) => a !== null).length : 0;
@@ -266,10 +266,9 @@ function quizView() {
   const ex = L.exam, i = ex.pos, q = exam()[i], order = ex.order[i];
   const first = exam().findIndex((x) => x.part === q.part);
   const total = exam().filter((x) => x.part === q.part).length;
-  head(q.part === "lang" ? "언어지식·독해" : "청해", `${S.level} · ${i - first + 1} / ${total}`, (i + 1) / exam().length);
+  head(q.part === "lang" ? "언어지식·독해" : "청해", `${i - first + 1} / ${total}`, (i + 1) / exam().length);
   const hideText = SPOKEN.has(q.type);
   return `
-    <button class="quit" data-ex="home">나가기</button>
     <div class="kind">${TYPES[q.type][0]}</div>
     <div class="sub">${TYPES[q.type][1]}</div>
     ${q.passage ? `<div class="passage" lang="ja">${mark(q.passage)}</div>` : ""}
@@ -292,7 +291,7 @@ function checkView() {
 
 function resultView() {
   const ex = L.last, r = grade(ex);
-  head(`${S.level} 시험 결과`, L.scores.at(-1)?.date || "", r.total / 100);
+  head("시험 결과", L.scores.at(-1)?.date || "", r.total / 100);
   const items = exam().map((q, i) => {
     const ok = ex.ans[i] === 0;
     if (onlyWrong && ok) return "";
@@ -360,20 +359,17 @@ function head(title, sub, ratio) {
 }
 
 function render(scrollTop = true) {
-  const studying = tab === "card" || tab === "list" || tab === "home";
-  $("levels").hidden = tab === "exam" && view !== "home";
-  document.querySelectorAll("[data-level]").forEach((b) => { b.classList.toggle("on", b.dataset.level === S.level); b.setAttribute("aria-pressed", b.dataset.level === S.level); });
-  $("furi").hidden = tab === "exam" || tab === "home";
+  const home = tab === "home";
+  $("level").textContent = S.level;
+  $("close").hidden = home;
+  $("prev").hidden = $("next").hidden = !home;
+  // 후리가나 버튼은 바뀔 글자가 보일 때만 내놓는다
+  const card = tab === "card" || tab === "review";
+  $("furi").hidden = home || tab === "exam";
+  $("furi").style.visibility = card && open < 2 ? "hidden" : "";
   $("furi").classList.toggle("on", S.furigana);
   $("furi").setAttribute("aria-pressed", S.furigana);
   document.body.classList.toggle("nofuri", !S.furigana);
-  $("prev").style.visibility = $("next").style.visibility = studying ? "visible" : "hidden";
-  $("prev").disabled = tab !== "home" && nearDay(-1) < 0;
-  $("next").disabled = tab !== "home" && nearDay(1) < 0;
-  $("prev").setAttribute("aria-label", tab === "home" ? "이전 달" : "이전 날");
-  $("next").setAttribute("aria-label", tab === "home" ? "다음 달" : "다음 날");
-  $("badge").textContent = againWords().length || "";
-  document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   const top = $("main").scrollTop;
   $("main").innerHTML = tab === "home" ? homeView() : tab === "exam" ? { home: examHome, quiz: quizView, check: checkView, result: resultView }[view]() : studyView();
   $("main").scrollTop = scrollTop ? 0 : top;
@@ -381,8 +377,9 @@ function render(scrollTop = true) {
 
 function setTab(t) {
   stopSound();
+  $("pop").close();
   tab = t;
-  if (t === "review") { queue = againWords(); pos = 0; open = false; }
+  if (t === "review") { queue = againWords(); pos = 0; open = 0; }
   else if (t === "exam") view = "home";
   else if (t === "home") { month = today().slice(0, 7); goDay(L.days.length - 1); }
   else goDay(day);
@@ -393,22 +390,54 @@ function setLevel(l) {
   L = S.lv[l];
   if (!startDay()) goDay(L.days.length - 1);
   save();
-  setTab(tab);
+  setTab("home");
 }
+
+/* ---------- 팝업 ---------- */
+
+function popup(title, text, buttons) {
+  stopSound();
+  $("pop").innerHTML = `<div><h2>${title}</h2><p>${text}</p>${buttons}</div>`;
+  $("pop").showModal();
+}
+// 뒤로가기는 항상 확인을 받는다. 시험 안에서는 모의고사 첫 화면으로, 그 밖에는 달력으로 간다.
+function askLeave() {
+  const inExam = tab === "exam" && view !== "home";
+  const [title, text] = view === "result" && inExam ? ["시험 결과를 닫을까요?", "결과는 모의고사 화면에서 다시 볼 수 있습니다."]
+    : inExam ? ["시험을 멈출까요?", "고른 답은 저장됩니다. 나중에 이어서 풀 수 있습니다."]
+    : tab === "card" && L.days[day].done.length < L.days[day].ids.length ? ["공부를 멈출까요?", `오늘 ${L.days[day].done.length}개를 학습했습니다. 기록은 저장됩니다.`]
+    : ["달력으로 돌아갈까요?", "지금까지의 기록은 저장됩니다."];
+  popup(title, text, `<div class="row"><button class="quiet">계속하기</button><button class="known" data-leave>나가기</button></div>`);
+}
+const askLevel = () => popup("급수 바꾸기", "학습 기록은 급수마다 따로 저장됩니다.",
+  `<div class="levels">${LEVELS.map((l) => `<button data-level="${l}" class="${l === S.level ? "known" : "quiet"}" aria-pressed="${l === S.level}">${l}</button>`).join("")}</div><div class="row"><button class="quiet">닫기</button></div>`);
+
+$("pop").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b && e.target !== $("pop")) return; // 바깥을 누르면 그대로 닫힌다
+  $("pop").close();
+  if (b?.dataset.level) setLevel(b.dataset.level);
+  else if (b && "leave" in b.dataset) setTab(tab === "exam" && view !== "home" ? "exam" : "home");
+});
+$("close").addEventListener("click", askLeave);
 
 $("main").addEventListener("click", (e) => {
   if (tab === "exam") return examClick(e);
+  const to = e.target.closest("[data-tab]");
+  if (to) return setTab(to.dataset.tab);
   const cell = e.target.closest("[data-day]");
   if (cell) { goDay(+cell.dataset.day); tab = isLast(day) ? "card" : "list"; return render(); }
   const say = e.target.closest("[data-say]");
   if (say) return speak(words().find((w) => w.id === say.dataset.say).reading);
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (!act) return;
+  if (act === "level") return askLevel();
   const w = (tab === "review" ? queue : dayWords())[pos];
-  if (act === "say-word") return speak(w.reading);
-  if (act === "say-sentence") return speak(plain(w.sentence));
-  if (act === "flip") open = !open;
+  if (act === "sentence") return speak(plain(w.sentence));
+  if (act === "word") { speak(w.reading); open ||= 1; }
+  else if (act === "more") open = open || w.word === w.reading ? 2 : 1;
   else {
+    stopSound();
     if (act === "again" || act === "known") {
       L.status[w.id] = act;
       const done = L.days[day].done;
@@ -417,18 +446,16 @@ $("main").addEventListener("click", (e) => {
     }
     if (act === "restart") { if (tab === "review") { queue = againWords(); pos = 0; } else goDay(day); }
     else pos += act === "back" ? -1 : 1;
-    open = false;
+    open = 0;
   }
   render();
 });
 $("main").addEventListener("keydown", (e) => {
-  if (e.target.dataset.act === "flip" && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); }
+  if (e.target.matches("[role=button]") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); }
 });
-document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
-document.querySelectorAll("[data-level]").forEach((b) => b.addEventListener("click", () => setLevel(b.dataset.level)));
 function step(n) {
-  if (tab === "home") { const [y, m] = month.split("-").map(Number), d = new Date(y, m - 1 + n, 1); month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
-  else goDay(nearDay(n));
+  const [y, m] = month.split("-").map(Number), d = new Date(y, m - 1 + n, 1);
+  month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   render();
 }
 $("prev").addEventListener("click", () => step(-1));
