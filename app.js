@@ -4,22 +4,31 @@ const LEVELS = ["N5", "N4", "N3", "N2", "N1"];
 const $ = (id) => document.getElementById(id);
 
 // 저장 내용
-// lv[급수]: days 학습한 날 [{date, ids 그날의 단어, done 그날 학습한 단어}], status {단어: "known" | "again"},
+// lv[급수]: days 학습한 날 [{date, ids 그날의 단어, done 그날 학습한 단어}], status {단어: "seen" 뜻을 봄 | "known" | "again"},
 //           exam 풀고 있는 시험 {order, ans, pos}, last 마지막으로 낸 시험, scores 점수 기록
-let S = {};
-try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-if (S.days) S = { furigana: S.furigana, lv: { N3: { days: S.days, status: S.status } } }; // N3 전용이던 때의 기록 옮기기
-S = { level: "N3", furigana: true, lv: {}, ...S };
-for (const l of LEVELS) {
-  const v = S.lv[l] = { days: [], status: {}, scores: [], ...S.lv[l] };
-  // 날마다 30개씩 순서대로 열던 때의 기록 {date, start} 옮기기
-  v.days = v.days.map((d) => {
-    if (d.ids) return d;
-    const ids = WORDS[l].slice(d.start, d.start + PER_DAY).map((w) => w.id);
-    return { date: d.date, ids, done: ids.filter((id) => v.status[id]) };
-  });
+function normalize(raw) {
+  let s = raw || {};
+  if (s.days) s = { furigana: s.furigana, lv: { N3: { days: s.days, status: s.status } } }; // N3 전용이던 때의 기록 옮기기
+  s = { level: "N3", furigana: true, ...s, lv: { ...s.lv } };
+  for (const l of LEVELS) {
+    const v = s.lv[l] = { days: [], status: {}, scores: [], ...s.lv[l] };
+    // 날마다 30개씩 순서대로 열던 때의 기록 {date, start} 옮기기
+    v.days = v.days.map((d) => {
+      if (d.ids) return d;
+      const ids = WORDS[l].slice(d.start, d.start + PER_DAY).map((w) => w.id);
+      return { date: d.date, ids, done: ids.filter((id) => v.status[id]) };
+    });
+  }
+  return s;
 }
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+function load() {
+  try { return normalize(JSON.parse(localStorage.getItem(KEY))); } catch { return normalize(); }
+}
+let S = load();
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch { popup("기록을 저장하지 못했습니다", "기기의 저장 공간을 확인해 주세요.", `<div class="row"><button class="quiet">닫기</button></div>`); }
+}
 
 let L = S.lv[S.level];
 let tab = "home", month = "", day = 0, pos = 0;
@@ -44,8 +53,8 @@ function startDay() {
   const left = () => words().filter((w) => !L.status[w.id]);
   let list = left();
   if (!list.length) {
-    // 모두 한 바퀴 돌았으면 "외웠어요" 표시를 지우고 처음부터 다시 시작한다.
-    for (const w of words()) if (L.status[w.id] === "known") delete L.status[w.id];
+    // 모두 한 바퀴 돌았으면 "다시 볼래요"만 남기고 처음부터 다시 시작한다.
+    for (const w of words()) if (L.status[w.id] !== "again") delete L.status[w.id];
     list = left();
     if (!list.length) list = words();
   }
@@ -92,6 +101,8 @@ function homeView() {
       <button data-tab="review">복습 <b>${againWords().length || ""}</b></button>
       <button data-tab="exam">모의고사</button>
       <button data-act="level">급수 바꾸기</button>
+      <button data-act="export">기록 내보내기</button>
+      <button data-act="import">기록 가져오기</button>
     </div>
     ${past.length ? `<div class="box"><h2>학습 기록</h2>${past.map((d) => `<div class="line"><span>${dayText(d)}</span><span class="sub">${d.done.length >= d.ids.length ? "모두 완료" : `${d.ids.length - d.done.length}개 넘김`}</span></div>`).join("")}</div>` : ""}`;
 }
@@ -109,6 +120,13 @@ function wordRuby({ word, reading }) {
 const plain = (s) => s.replace(/\[[^\]]+\]/g, "");
 
 // 모든 내용을 처음부터 제자리에 두고 보이기만 바꾼다. 그래야 눌러도 상자와 글자가 움직이지 않는다.
+// 뜻을 보거나 "외웠어요", "다시 볼래요"를 누른 단어를 그날 학습한 것으로 적는다.
+function record(w, status) {
+  if (status !== "seen" || !L.status[w.id]) L.status[w.id] = status;
+  const done = L.days[day].done;
+  if (tab === "card" && !done.includes(w.id)) done.push(w.id);
+  save();
+}
 function cardView(list) {
   const w = list[pos];
   const next = open === 2 ? "단어나 예문을 누르면 소리가 나옵니다" : open || w.word === w.reading ? "눌러서 뜻과 예문 보기" : "눌러서 읽는 법 보기";
@@ -137,7 +155,7 @@ function listView(list) {
     const st = L.status[w.id];
     return `<div class="item"><div>
       <span class="w" lang="ja">${w.word}</span>${w.word === w.reading ? "" : `<span class="r" lang="ja">${w.reading}</span>`}
-      ${st ? `<span class="state ${st === "again" ? "a" : ""}">${st === "again" ? "다시 보기" : "✓ 외움"}</span>` : ""}
+      ${st ? `<span class="state ${st === "again" ? "a" : ""}">${st === "again" ? "다시 보기" : st === "known" ? "✓ 외움" : "✓ 학습"}</span>` : ""}
       <div>${w.meaning}</div>
       <div class="sentence" lang="ja">${ruby(w.sentence)}</div>
       <div class="tr">${w.translation}</div></div>
@@ -412,6 +430,71 @@ function askLeave() {
 const askLevel = () => popup("급수 바꾸기", "학습 기록은 급수마다 따로 저장됩니다.",
   `<div class="levels">${LEVELS.map((l) => `<button data-level="${l}" class="${l === S.level ? "known" : "quiet"}" aria-pressed="${l === S.level}">${l}</button>`).join("")}</div><div class="row"><button class="quiet">닫기</button></div>`);
 
+/* ---------- 기록 보관 ---------- */
+
+const notice = (title, text) => popup(title, text, `<div class="row"><button class="known">확인</button></div>`);
+async function exportFile() {
+  const file = new File([JSON.stringify(S)], `JLPT-기록-${today()}.txt`, { type: "text/plain" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { return await navigator.share({ files: [file] }); }
+    catch (e) { if (e.name === "AbortError") return; } // 사용자가 공유 창을 닫음
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+// 지금 기록을 지우지 않고 파일의 기록을 더한다. 같은 단어의 표시가 다르면 지금 것을 남긴다.
+function merge(from) {
+  const isDate = (x) => /^\d{4}-\d\d-\d\d$/.test(x.date);
+  for (const l of LEVELS) {
+    const a = S.lv[l], b = from.lv[l], days = new Map(a.days.map((d) => [d.date, d]));
+    for (const d of b.days.filter(isDate)) {
+      const now = days.get(d.date);
+      if (!now) { days.set(d.date, d); continue; }
+      const done = [...new Set([...now.done, ...d.done])];
+      days.set(d.date, { date: d.date, done, ids: [...new Set([...done, ...now.ids])].slice(0, Math.max(PER_DAY, done.length)) });
+    }
+    a.days = [...days.values()].sort((x, y) => (x.date < y.date ? -1 : 1));
+    a.status = { ...b.status, ...a.status };
+    const seen = new Set(a.scores.map((x) => JSON.stringify(x)));
+    const scores = b.scores.filter(isDate).map((x) => ({ date: x.date, lang: +x.lang, listen: +x.listen, total: +x.total }));
+    a.scores = [...a.scores, ...scores.filter((x) => !seen.has(JSON.stringify(x)))].sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0)).slice(-50);
+    a.last ||= b.last;
+    a.exam ||= b.exam;
+  }
+}
+$("file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const raw = JSON.parse(await file.text());
+    if (!raw?.lv && !raw?.days) throw 0;
+    const from = normalize(raw);
+    merge(from);
+  } catch {
+    S = load(); // 더하다 만 내용은 버린다
+    L = S.lv[S.level];
+    return notice("기록 파일이 아닙니다", "“기록 내보내기”로 저장한 파일을 골라 주세요.");
+  }
+  save();
+  startDay();
+  setTab("home");
+  notice("기록을 가져왔습니다", "지금 있던 기록에 파일의 기록을 더했습니다.");
+});
+// 다른 창에서 바뀐 기록을 받는다. 그러지 않으면 이 창이 옛 기록으로 덮어쓴다.
+addEventListener("storage", (e) => {
+  if (e.key !== KEY || !e.newValue) return;
+  const level = S.level;
+  S = load();
+  S.level = level;
+  L = S.lv[level];
+  startDay();
+  setTab("home");
+});
+
 $("pop").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b && e.target !== $("pop")) return; // 바깥을 누르면 그대로 닫힌다
@@ -432,17 +515,19 @@ $("main").addEventListener("click", (e) => {
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (!act) return;
   if (act === "level") return askLevel();
+  if (act === "export") return exportFile();
+  if (act === "import") return $("file").click();
   const w = (tab === "review" ? queue : dayWords())[pos];
   if (act === "sentence") return speak(plain(w.sentence));
   if (act === "word") { speak(w.reading); open ||= 1; }
-  else if (act === "more") open = open || w.word === w.reading ? 2 : 1;
+  else if (act === "more") {
+    open = open || w.word === w.reading ? 2 : 1;
+    if (open === 2) record(w, "seen");
+  }
   else {
     stopSound();
     if (act === "again" || act === "known") {
-      L.status[w.id] = act;
-      const done = L.days[day].done;
-      if (tab === "card" && !done.includes(w.id)) done.push(w.id);
-      save();
+      record(w, act);
     }
     if (act === "restart") { if (tab === "review") { queue = againWords(); pos = 0; } else goDay(day); }
     else pos += act === "back" ? -1 : 1;
@@ -469,6 +554,7 @@ document.addEventListener("visibilitychange", () => {
 
 const endSplash = () => $("splash").remove();
 $("splash").onclick = $("splash").onanimationend = endSplash;
+save(); // 옛 형식에서 옮긴 기록을 바로 저장한다
 voices(); // 일부 브라우저는 처음 부를 때부터 음성 목록을 준비한다
 startDay();
 setTab("home");
