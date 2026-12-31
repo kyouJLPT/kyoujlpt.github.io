@@ -137,4 +137,7 @@ dialog .row{margin-top:18px}
 .kopts .ok{border-color:var(--ok);background:var(--okbg);color:var(--ok)}
 .kopts .ng{border-color:var(--ng);background:var(--ngbg);color:var(--ng)}
 @media (max-height:600px){.kinfo{min-height:70px}.kinfo button{padding:0 4px}.kbig{font-size:28px}.kword{font-size:19px}.pad{flex-basis:200px}#kmsg{margin-top:4px}[data-k]{font-size:14px;white-space:nowrap}}
+.row [data-k][aria-pressed=true]{color:var(--main);box-shadow:inset 0 0 0 1px var(--main)}
+.credit{margin:0 4px 4px;font-size:12px}
+.credit a{color:inherit}
 .menu .wide,.levels .wide{grid-column:1/-1}

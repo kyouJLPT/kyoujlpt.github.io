@@ -76,7 +76,8 @@ function kanaTable() {
       <p class="sub">한글은 비슷한 소리를 적은 것입니다. 정확한 소리는 듣기로 확인하세요.</p>
       <p class="sub"><b>${S.kana.script === "h" ? "ん" : "ン"}</b> 은 앞 글자의 받침처럼 읽습니다. 뒤에 오는 글자에 따라 ㄴ, ㅁ, ㅇ으로 들립니다.</p>
       <p class="sub">작은 <b>${S.kana.script === "h" ? "っ" : "ッ"}</b> 는 소리를 내지 않고 한 박자 멈춥니다.</p>
-      ${S.kana.script === "k" ? `<p class="sub"><b>ー</b> 는 앞 소리를 한 박자 길게 냅니다.</p>` : ""}</div>`;
+      ${S.kana.script === "k" ? `<p class="sub"><b>ー</b> 는 앞 소리를 한 박자 길게 냅니다.</p>` : ""}</div>
+    <p class="sub credit">획순 자료: <a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener">KanjiVG</a> © Ulrich Apel, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>. 가나의 획만 뽑아 썼습니다.</p>`;
 }
 
 /* ---------- 쓰기 ---------- */
@@ -93,7 +94,8 @@ function kanaWrite() {
     <p id="kmsg" class="sub" role="status">${writeTip(x.c)}</p>
     <div class="row">
       <button class="quiet" data-k="clear">지우기</button>
-      <button class="quiet" data-k="guide">${guide ? "본보기 끄기" : "본보기 켜기"}</button>
+      <button class="quiet" data-k="guide" aria-pressed="${guide}">본보기</button>
+      <button class="quiet" data-k="order">획순</button>
       <button class="known" data-k="check">확인</button>
     </div>
     <div class="row">
@@ -101,43 +103,80 @@ function kanaWrite() {
       <button data-k="next" ${kpos < list.length - 1 ? "" : "disabled"}>다음 ›</button>
     </div>`;
 }
-const writeTip = (c) => (!guide ? "보지 않고 써 본 뒤 확인을 누르세요" : /[きさりぎざ]/.test(c) ? "손으로 쓸 때는 획을 떼어 쓰기도 합니다" : "흐린 글자를 손가락으로 따라 쓰세요");
+const writeTip = (c) => (!guide ? "보지 않고 써 본 뒤 확인을 누르세요" : /[きさりぎざ]/.test(c[0]) ? "책에서는 이어진 모양으로도 나옵니다" : "흐린 글자를 손가락으로 따라 쓰세요");
 
-// 손글씨에 가까운 교과서체가 있으면 그것을 본보기로 쓴다
-const PAD_FONT = `Klee, "UD Digi Kyokasho N-R", "UD Digi Kyokasho NK-R", "Hiragino Sans", "Yu Gothic", sans-serif`;
-function padGlyph(g, size, c, outline) {
-  g.font = `${size * (c.length > 1 ? 0.5 : 0.82)}px ${PAD_FONT}`;
-  g.textAlign = "center";
-  g.textBaseline = "alphabetic";
-  // 글꼴마다 다른 위아래 위치를 맞춘다
-  const m = g.measureText(c), y = (size + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
-  const x = size / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2;
-  g.fillText(c, x, y);
-  if (outline) { g.lineWidth = outline; g.lineJoin = "round"; g.strokeText(c, x, y); }
+// 획순 자료를 쓰는 칸 안의 점(0~1)으로 바꾼다. 요음은 큰 글자와 작은 글자를 나란히 놓는다.
+// 결과: [{line 획을 이루는 점들, num 번호를 적을 곳}]
+const models = {};
+function model(c) {
+  return (models[c] ||= [...c].flatMap((ch, i) => {
+    const two = c.length > 1, k = (two ? 0.62 : 1) / 109, dx = two ? 0.04 + 0.4 * i : 0, dy = two ? 0.19 : 0;
+    return STROKES[ch].map(([nx, ny, d]) => {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      const len = path.getTotalLength(), n = Math.max(8, Math.ceil(len / 2));
+      const line = Array.from({ length: n + 1 }, (_, j) => { const p = path.getPointAtLength((len * j) / n); return [p.x * k + dx, p.y * k + dy]; });
+      return { line, num: [Math.min(nx * k + dx, 0.94), Math.max(ny * k + dy, 0.06)] };
+    });
+  }));
 }
-function padInk(g, size, width) {
-  g.lineWidth = width; g.lineCap = g.lineJoin = "round";
-  for (const s of strokes) {
+function padLines(g, size, width, lines) {
+  g.lineWidth = width;
+  g.lineCap = g.lineJoin = "round";
+  for (const s of lines) {
     g.beginPath();
     g.moveTo(s[0][0] * size, s[0][1] * size);
     for (const [x, y] of s) g.lineTo(x * size, y * size);
     g.stroke();
   }
 }
-function drawPad(show = guide) {
+// ink: 색을 입혀 그릴 선. 평소에는 쓴 글씨, 획순을 볼 때는 지금까지 나온 획이다.
+function drawPad(show = guide, ink = strokes, upto = Infinity) {
   const el = $("pad");
   if (!el) return;
-  const size = el.width, g = el.getContext("2d"), css = getComputedStyle(document.body);
+  const size = el.width, g = el.getContext("2d"), css = getComputedStyle(document.body), color = (v) => css.getPropertyValue(v);
   g.clearRect(0, 0, size, size);
-  g.strokeStyle = css.getPropertyValue("--line");
+  g.strokeStyle = color("--line");
   g.lineWidth = size / 300;
   g.setLineDash([size / 50, size / 50]);
   g.beginPath(); g.moveTo(size / 2, 0); g.lineTo(size / 2, size); g.moveTo(0, size / 2); g.lineTo(size, size / 2); g.stroke();
   g.setLineDash([]);
-  if (show) { g.fillStyle = css.getPropertyValue("--edge"); padGlyph(g, size, kanaList()[kpos].c); }
-  g.strokeStyle = css.getPropertyValue("--main");
-  padInk(g, size, size * 0.045);
+  const m = model(kanaList()[kpos].c);
+  if (show) { g.strokeStyle = color("--edge"); padLines(g, size, size * 0.065, m.map((s) => s.line)); }
+  g.strokeStyle = color("--main");
+  padLines(g, size, size * 0.045, ink);
+  if (show) {
+    g.fillStyle = color("--again");
+    g.font = `600 ${size * 0.05}px sans-serif`;
+    m.slice(0, upto).forEach((s, i) => g.fillText(i + 1, s.num[0] * size, s.num[1] * size));
+  }
 }
+// 획을 순서대로 하나씩 그려 보인다. 쓰던 글씨는 끝난 뒤 그대로 돌아온다.
+let showing = 0;
+function orderFrame(m, t) {
+  const done = [];
+  for (const s of m) {
+    const time = 250 + s.line.length * 14;
+    if (t < 0) return done;
+    done.push(s.line.slice(0, Math.max(1, Math.ceil(s.line.length * Math.min(1, t / time)))));
+    t -= time + 250;
+  }
+  return t < 700 ? done : null; // 다 쓴 모양을 잠시 보여 주고 끝낸다
+}
+function playOrder() {
+  const id = ++showing, m = model(kanaList()[kpos].c);
+  let start;
+  $("kmsg").className = "sub";
+  $("kmsg").textContent = `${m.length}획입니다. 번호 순서대로 쓰세요`;
+  requestAnimationFrame(function step(now) {
+    if (id !== showing || !$("pad")) return;
+    const lines = orderFrame(m, now - (start ??= now));
+    if (!lines) return stopOrder();
+    drawPad(true, lines, lines.length);
+    requestAnimationFrame(step);
+  });
+}
+function stopOrder() { showing++; drawPad(); }
 // 화면에 놓인 뒤 남은 자리에 맞는 가장 큰 정사각형으로 만든다
 function fitPad() {
   const el = $("pad");
@@ -148,6 +187,7 @@ function fitPad() {
   drawPad();
 }
 function startPad() {
+  showing++;
   strokes = [];
   fitPad();
   const el = $("pad");
@@ -157,6 +197,7 @@ function startPad() {
     if (id !== null || e.button) return;
     id = e.pointerId;
     el.setPointerCapture(id);
+    showing++; // 획순을 보다가 쓰기 시작하면 멈춘다
     strokes.push([at(e)]);
     drawPad();
   };
@@ -170,28 +211,41 @@ function startPad() {
 }
 // 본보기를 얼마나 채웠는지(cover)와 쓴 선이 본보기 위에 얼마나 있는지(inside)를 0~1로 잰다
 function gradeInk(c) {
-  const N = 120, layer = (paint) => {
+  const N = 120, lines = model(c).map((s) => s.line), layer = (width, what) => {
     const el = document.createElement("canvas");
     el.width = el.height = N;
     const g = el.getContext("2d", { willReadFrequently: true });
-    paint(g);
+    padLines(g, N, width, what);
     const d = g.getImageData(0, 0, N, N).data;
     return Array.from({ length: N * N }, (_, i) => d[i * 4 + 3] > 127);
   };
   const share = (a, b) => { let n = 0, all = 0; a.forEach((v, i) => { if (v) { all++; if (b[i]) n++; } }); return all ? n / all : 0; };
-  return {
-    cover: share(layer((g) => padGlyph(g, N, c)), layer((g) => padInk(g, N, N * 0.13))),
-    inside: share(layer((g) => padInk(g, N, 2)), layer((g) => padGlyph(g, N, c, N * 0.09))),
-  };
+  return { cover: share(layer(2, lines), layer(N * 0.13, strokes)), inside: share(layer(2, strokes), layer(N * 0.13, lines)) };
+}
+// 쓴 획의 시작과 끝을 본보기와 견주어 획수, 순서, 방향을 본다. 맞으면 빈 문자열이다.
+function orderAdvice(c) {
+  const m = model(c).map((s) => s.line), far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  if (strokes.length !== m.length) return `모양은 좋아요. 이 글자는 ${m.length}획으로 써요`;
+  // 글자를 통째로 조금 비켜 쓴 것은 빼고 본다. 탁점처럼 가까운 획은 0.12까지 봐준다.
+  const mid = (lines, k) => lines.reduce((n, s) => n + s[0][k] + s.at(-1)[k], 0) / lines.length / 2;
+  const [dx, dy] = [0, 1].map((k) => mid(m, k) - mid(strokes, k)), mine = strokes.map((s) => [s[0], s.at(-1)].map(([x, y]) => [x + dx, y + dy]));
+  const gap = (s, t) => far(s[0], t[0]) + far(s.at(-1), t.at(-1));
+  const back = (s, t) => far(s[0], t.at(-1)) + far(s.at(-1), t[0]);
+  const right = mine.every((s, i) => m.every((t) => Math.min(gap(s, m[i]), back(s, m[i])) <= Math.min(gap(s, t), back(s, t)) + 0.12));
+  if (!right) return "모양은 좋아요. 획순을 눌러 순서를 확인해 보세요";
+  return mine.every((s, i) => gap(s, m[i]) <= back(s, m[i]) + 0.06) ? "" : "모양은 좋아요. 획을 긋는 방향을 확인해 보세요";
 }
 function checkInk() {
   const c = kanaList()[kpos].c, msg = $("kmsg");
+  showing++;
   if (!strokes.length) { msg.textContent = "먼저 칸 안에 글자를 써 주세요"; return; }
   if (!guide) { drawPad(true); msg.textContent = "본보기와 겹쳐 보세요. 지우기를 누르면 다시 쓸 수 있어요"; return; }
-  const { cover, inside } = gradeInk(c), ok = cover >= 0.85 && inside >= 0.85;
-  msg.textContent = ok ? "✓ 잘 썼어요!" : inside < 0.85 ? "글자에서 조금 벗어났어요. 지우고 다시 써 보세요" : "빠진 부분이 있어요. 끝까지 따라 써 보세요";
-  msg.className = ok ? "sub good" : "sub";
-  if (ok && !S.kana.done.includes(c)) { S.kana.done.push(c); save(); }
+  drawPad();
+  const { cover, inside } = gradeInk(c), ok = cover >= 0.88 && inside >= 0.88;
+  const advice = ok && orderAdvice(c);
+  msg.textContent = ok ? advice || "✓ 모양과 획순 모두 잘 썼어요!" : inside < 0.88 ? "글자에서 조금 벗어났어요. 지우고 다시 써 보세요" : "빠진 부분이 있어요. 끝까지 따라 써 보세요";
+  msg.className = ok && !advice ? "sub good" : "sub";
+  if (ok && !advice && !S.kana.done.includes(c)) { S.kana.done.push(c); save(); }
 }
 
 /* ---------- 읽기 퀴즈 ---------- */
@@ -234,10 +288,12 @@ function kanaClick(e) {
   if (k === "word") return speak(KANA_WORD[kanaList()[kpos].c].word);
   if (k === "qsay") return sayKana(kq.list[kq.at].c);
   if (k === "check") return checkInk();
+  if (k === "order") return playOrder();
   if (k === "clear" || k === "guide") {
     if (k === "guide") guide = !guide;
     strokes = [];
-    b.closest(".row").querySelector("[data-k=guide]").textContent = guide ? "본보기 끄기" : "본보기 켜기";
+    showing++;
+    document.querySelector("[data-k=guide]").setAttribute("aria-pressed", guide);
     $("kmsg").textContent = writeTip(kanaList()[kpos].c);
     $("kmsg").className = "sub";
     return drawPad();
