@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 
 // 저장 내용
 // lv[급수]: days 학습한 날 [{date, ids 그날의 단어, done 그날 학습한 단어}], status {단어: "seen" 뜻을 봄 | "known" | "again"},
+// kana: 초보 과정 {on 초보 화면으로 열기, script, hangul, done 써 본 글자}
 //           exam 풀고 있는 시험 {order, ans, pos}, last 마지막으로 낸 시험, scores 점수 기록
 function normalize(raw) {
   let s = raw || {};
@@ -19,6 +20,7 @@ function normalize(raw) {
       return { date: d.date, ids, done: ids.filter((id) => v.status[id]) };
     });
   }
+  s.kana = normalizeKana(s.kana);
   return s;
 }
 function load() {
@@ -97,6 +99,7 @@ function homeView() {
       <p class="sub">${n >= all ? "오늘 단어를 모두 학습했어요." : n ? `남은 ${all - n}개는 오늘 못 하면 다음 날로 넘어갑니다.` : carried ? `지난번에 남은 단어 ${carried}개${all > carried ? `와 새 단어 ${all - carried}개` : ""}입니다.` : `오늘 공부할 단어는 ${all}개입니다.`}</p>
       <button class="big known" data-day="${L.days.length - 1}">${n >= all ? "오늘 단어 다시 보기" : n ? "이어서 공부하기" : "오늘 단어 공부하기"}</button></div>
     <div class="menu">
+      <button class="wide" data-act="kana">초보 · 히라가나 가타카나</button>
       <button data-tab="list">오늘 단어 목록</button>
       <button data-tab="review">복습 <b>${againWords().length || ""}</b></button>
       <button data-tab="exam">모의고사</button>
@@ -378,19 +381,24 @@ function head(title, sub, ratio) {
 
 function render(scrollTop = true) {
   const home = tab === "home";
-  $("level").textContent = S.level;
+  const kana = tab === "kana";
+  $("level").textContent = kana ? "초보" : S.level;
   $("close").hidden = home;
   $("prev").hidden = $("next").hidden = !home;
   // 후리가나 버튼은 바뀔 글자가 보일 때만 내놓는다
   const card = tab === "card" || tab === "review";
-  $("furi").hidden = home || tab === "exam";
+  $("furi").hidden = home || tab === "exam" || (kana && kview !== "table" && kview !== "write");
+  $("furi").textContent = kana ? "한글" : "ふりがな";
+  $("furi").lang = kana ? "ko" : "ja";
   $("furi").style.visibility = card && open < 2 ? "hidden" : "";
-  $("furi").classList.toggle("on", S.furigana);
-  $("furi").setAttribute("aria-pressed", S.furigana);
+  const on = kana ? S.kana.hangul : S.furigana;
+  $("furi").classList.toggle("on", on);
+  $("furi").setAttribute("aria-pressed", on);
   document.body.classList.toggle("nofuri", !S.furigana);
   const top = $("main").scrollTop;
-  $("main").innerHTML = tab === "home" ? homeView() : tab === "exam" ? { home: examHome, quiz: quizView, check: checkView, result: resultView }[view]() : studyView();
+  $("main").innerHTML = tab === "home" ? homeView() : kana ? kanaView() : tab === "exam" ? { home: examHome, quiz: quizView, check: checkView, result: resultView }[view]() : studyView();
   $("main").scrollTop = scrollTop ? 0 : top;
+  if (kana && kview === "write") startPad();
 }
 
 function setTab(t) {
@@ -399,6 +407,7 @@ function setTab(t) {
   tab = t;
   if (t === "review") { queue = againWords(); pos = 0; open = 0; }
   else if (t === "exam") view = "home";
+  else if (t === "kana") kview = "table";
   else if (t === "home") { month = today().slice(0, 7); goDay(L.days.length - 1); }
   else goDay(day);
   render();
@@ -409,6 +418,13 @@ function setLevel(l) {
   if (!startDay()) goDay(L.days.length - 1);
   save();
   setTab("home");
+}
+
+// 초보 화면을 드나든다. 초보 화면에서 앱을 닫으면 다음에도 초보 화면으로 연다.
+function goKana(on) {
+  S.kana.on = on;
+  save();
+  setTab(on ? "kana" : "home");
 }
 
 /* ---------- 팝업 ---------- */
@@ -423,12 +439,13 @@ function askLeave() {
   const inExam = tab === "exam" && view !== "home";
   const [title, text] = view === "result" && inExam ? ["시험 결과를 닫을까요?", "결과는 모의고사 화면에서 다시 볼 수 있습니다."]
     : inExam ? ["시험을 멈출까요?", "고른 답은 저장됩니다. 나중에 이어서 풀 수 있습니다."]
+    : tab === "kana" && kview !== "table" ? ["글자표로 돌아갈까요?", kview === "quiz" ? "지금 푸는 퀴즈는 저장되지 않습니다." : "잘 쓴 글자는 저장되어 있습니다."]
     : tab === "card" && L.days[day].done.length < L.days[day].ids.length ? ["공부를 멈출까요?", `오늘 ${L.days[day].done.length}개를 학습했습니다. 기록은 저장됩니다.`]
     : ["달력으로 돌아갈까요?", "지금까지의 기록은 저장됩니다."];
   popup(title, text, `<div class="row"><button class="quiet">계속하기</button><button class="known" data-leave>나가기</button></div>`);
 }
 const askLevel = () => popup("급수 바꾸기", "학습 기록은 급수마다 따로 저장됩니다.",
-  `<div class="levels">${LEVELS.map((l) => `<button data-level="${l}" class="${l === S.level ? "known" : "quiet"}" aria-pressed="${l === S.level}">${l}</button>`).join("")}</div><div class="row"><button class="quiet">닫기</button></div>`);
+  `<div class="levels"><button class="quiet wide" data-kana>초보 (히라가나 · 가타카나)</button>${LEVELS.map((l) => `<button data-level="${l}" class="${l === S.level ? "known" : "quiet"}" aria-pressed="${l === S.level}">${l}</button>`).join("")}</div><div class="row"><button class="quiet">닫기</button></div>`);
 
 /* ---------- 기록 보관 ---------- */
 
@@ -447,6 +464,7 @@ async function exportFile() {
 }
 // 지금 기록을 지우지 않고 파일의 기록을 더한다. 같은 단어의 표시가 다르면 지금 것을 남긴다.
 function merge(from) {
+  S.kana.done = [...new Set([...S.kana.done, ...from.kana.done])];
   const isDate = (x) => /^\d{4}-\d\d-\d\d$/.test(x.date);
   for (const l of LEVELS) {
     const a = S.lv[l], b = from.lv[l], days = new Map(a.days.map((d) => [d.date, d]));
@@ -492,7 +510,7 @@ addEventListener("storage", (e) => {
   S.level = level;
   L = S.lv[level];
   startDay();
-  setTab("home");
+  setTab(tab === "kana" ? "kana" : "home");
 });
 
 $("pop").addEventListener("click", (e) => {
@@ -500,12 +518,15 @@ $("pop").addEventListener("click", (e) => {
   if (!b && e.target !== $("pop")) return; // 바깥을 누르면 그대로 닫힌다
   $("pop").close();
   if (b?.dataset.level) setLevel(b.dataset.level);
+  else if (b && "kana" in b.dataset) goKana(true);
+  else if (b && "leave" in b.dataset && tab === "kana") goKana(kview !== "table");
   else if (b && "leave" in b.dataset) setTab(tab === "exam" && view !== "home" ? "exam" : "home");
 });
 $("close").addEventListener("click", askLeave);
 
 $("main").addEventListener("click", (e) => {
   if (tab === "exam") return examClick(e);
+  if (tab === "kana") return kanaClick(e);
   const to = e.target.closest("[data-tab]");
   if (to) return setTab(to.dataset.tab);
   const cell = e.target.closest("[data-day]");
@@ -515,6 +536,7 @@ $("main").addEventListener("click", (e) => {
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (!act) return;
   if (act === "level") return askLevel();
+  if (act === "kana") return goKana(true);
   if (act === "export") return exportFile();
   if (act === "import") return $("file").click();
   const w = (tab === "review" ? queue : dayWords())[pos];
@@ -545,11 +567,16 @@ function step(n) {
 }
 $("prev").addEventListener("click", () => step(-1));
 $("next").addEventListener("click", () => step(1));
-$("furi").addEventListener("click", () => { S.furigana = !S.furigana; save(); render(false); });
+$("furi").addEventListener("click", () => {
+  if (tab === "kana") { S.kana.hangul = !S.kana.hangul; save(); document.body.classList.toggle("nohangul", !S.kana.hangul); $("furi").classList.toggle("on", S.kana.hangul); $("furi").setAttribute("aria-pressed", S.kana.hangul); return; } // 쓰던 글씨를 지우지 않는다
+  S.furigana = !S.furigana;
+  save();
+  render(false);
+});
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stopSound();
-  else if (startDay() && tab !== "exam") setTab("home"); // 시험을 푸는 중이면 화면을 바꾸지 않는다
+  else if (startDay() && tab !== "exam" && tab !== "kana") setTab("home"); // 시험을 푸는 중이면 화면을 바꾸지 않는다
 });
 
 const endSplash = () => $("splash").remove();
@@ -557,7 +584,7 @@ $("splash").onclick = $("splash").onanimationend = endSplash;
 save(); // 옛 형식에서 옮긴 기록을 바로 저장한다
 voices(); // 일부 브라우저는 처음 부를 때부터 음성 목록을 준비한다
 startDay();
-setTab("home");
+setTab(S.kana.on ? "kana" : "home");
 if (sessionStorage.getItem("updated")) { sessionStorage.removeItem("updated"); endSplash(); } // 새 버전으로 다시 연 때는 표지를 건너뛴다
 
 // 새 버전을 받으면 스스로 다시 연다. 이미 쓰는 중이면 앱을 나갔다 돌아올 때 바꾸고, 시험을 푸는 중이면 미룬다.
@@ -574,7 +601,7 @@ if ("serviceWorker" in navigator) {
   sw.register("sw.js").then((reg) => document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
     if (!ready) reg.update().catch(() => {});
-    else if (tab !== "exam" || view === "home") update();
+    else if ((tab !== "exam" || view === "home") && (tab !== "kana" || kview === "table")) update();
   })).catch(() => {});
 }
 navigator.storage?.persist?.();

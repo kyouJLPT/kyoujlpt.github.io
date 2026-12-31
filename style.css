@@ -111,3 +111,30 @@ dialog .row{margin-top:18px}
 #splash{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg);color:#ec4658;animation:splash .3s 1.5s forwards}
 #splash p{font-size:15px;font-weight:500}
 @keyframes splash{to{opacity:0;visibility:hidden}}
+/* 초보: 글자표, 쓰기, 퀴즈 */
+.seg{margin:0 0 12px}
+.khead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.kana{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:6px}
+.kana button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;min-height:62px;border:1px solid var(--line);border-radius:10px;background:var(--raise);line-height:1.25}
+.kana small{font-size:12px;color:var(--main)}
+.kana span{font-size:25px;font-weight:500}
+.kana .done{border-color:var(--ok);background:var(--okbg)}
+.nohangul .kana small,.nohangul .kinfo rt{visibility:hidden}
+.kinfo{display:flex;align-items:stretch;gap:8px;min-height:84px;margin-bottom:8px}
+.kinfo button,.kinfo p{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;padding:4px 6px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.kinfo button:only-child{flex:none;width:50%;margin:auto}
+.kinfo rt{color:var(--main)}
+.kbig{font-size:34px;line-height:1.55}
+.kbig rt{font-size:.42em}
+.kword{font-size:22px;line-height:1.8;white-space:nowrap}
+.pad{flex:1 0 220px;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#pad{flex:none;border:1px solid var(--edge);border-radius:16px;background:var(--card);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#kmsg{min-height:20px;margin-top:8px;text-align:center}
+#kmsg.good{color:var(--ok);font-weight:700}
+.kask{flex:1 0 140px;display:flex;align-items:center;justify-content:center;font-size:92px;line-height:1.2}
+.kopts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kopts button{min-height:64px;border:1px solid var(--edge);border-radius:14px;background:var(--card);font-size:22px;font-weight:700}
+.kopts .ok{border-color:var(--ok);background:var(--okbg);color:var(--ok)}
+.kopts .ng{border-color:var(--ng);background:var(--ngbg);color:var(--ng)}
+@media (max-height:600px){.kinfo{min-height:70px}.kinfo button{padding:0 4px}.kbig{font-size:28px}.kword{font-size:19px}.pad{flex-basis:200px}#kmsg{margin-top:4px}[data-k]{font-size:14px;white-space:nowrap}}
+.menu .wide,.levels .wide{grid-column:1/-1}
